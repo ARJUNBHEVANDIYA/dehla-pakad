@@ -1,0 +1,1567 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Dehla Pakad / Chudi</title>
+  <meta name="claude:search" content="A trick-taking card game of Dehla Pakad (Mendikot-style). Play a team of bots, capture the four 10s, and view past tricks on a green felt table.">
+  <!-- Tailwind CSS for responsive layout & clean utilities -->
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Playfair+Display:wght@700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --felt-dark: #062814;
+      --felt-mid: #114b2b;
+      --felt-light: #1a6b3d;
+      --gold: #f5c542;
+      --gold-light: #fde047;
+      --card-bg: #fffdf9;
+      --red: #dc2626;
+      --black: #0f172a;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background: radial-gradient(circle at 50% 42%, var(--felt-light) 0%, var(--felt-mid) 48%, var(--felt-dark) 100%);
+      color: #f8fafc;
+      min-height: 100vh;
+      overflow-x: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .font-display {
+      font-family: 'Playfair Display', serif;
+    }
+
+    /* Subtle felt grain overlay */
+    .felt-overlay {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background-image: radial-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 0);
+      background-size: 16px 16px;
+      z-index: 0;
+    }
+
+    /* Scoreboard & Header */
+    .glass-panel {
+      background: rgba(5, 24, 14, 0.82);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    }
+
+    /* Chudi badge animation */
+    .chudi-badge {
+      background: linear-gradient(135deg, #e11d48, #be123c);
+      color: #fff;
+      font-size: 0.62rem;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 999px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      box-shadow: 0 0 10px rgba(225, 29, 72, 0.6);
+      animation: pulseBadge 1.6s infinite ease-in-out;
+    }
+
+    @keyframes pulseBadge {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.08); }
+    }
+
+    /* Captured 10 chip */
+    .ten-chip {
+      background: #fffdf9;
+      border-radius: 5px;
+      padding: 1px 5px;
+      font-size: 0.7rem;
+      font-weight: 800;
+      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35);
+      border: 1px solid #e2e8f0;
+      line-height: 1.3;
+    }
+    .ten-chip.red { color: var(--red); }
+    .ten-chip.black { color: var(--black); }
+
+    /* Arena Table Ring */
+    .arena-center {
+      border: 2px dashed rgba(245, 197, 66, 0.28);
+      background: radial-gradient(circle, rgba(255, 255, 255, 0.06) 0%, rgba(0, 0, 0, 0.18) 100%);
+      box-shadow: inset 0 0 28px rgba(0, 0, 0, 0.32), 0 8px 28px rgba(0, 0, 0, 0.25);
+    }
+
+    /* Playing Cards */
+    .card {
+      width: 58px;
+      height: 84px;
+      border-radius: 8px;
+      background: linear-gradient(150deg, #ffffff 0%, #f1f5f9 100%);
+      border: 1px solid #cbd5e1;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 4px;
+      position: relative;
+      font-weight: 800;
+      transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.16s ease, opacity 0.16s ease;
+    }
+
+    @media (min-width: 640px) {
+      .card {
+        width: 68px;
+        height: 98px;
+        padding: 5px;
+      }
+    }
+
+    .card.red { color: var(--red); }
+    .card.black { color: var(--black); }
+
+    .card.is-ten {
+      box-shadow: 0 0 0 2px #f59e0b, 0 4px 12px rgba(245, 158, 11, 0.45);
+    }
+
+    .card.playable {
+      cursor: pointer;
+    }
+    .card.playable:hover {
+      transform: translateY(-12px) scale(1.05);
+      box-shadow: 0 12px 22px rgba(0, 0, 0, 0.5), 0 0 0 2px var(--gold-light);
+      z-index: 20;
+    }
+    .card.playable:active {
+      transform: translateY(-5px) scale(1.02);
+    }
+
+    .card.disabled {
+      opacity: 0.42;
+      filter: grayscale(0.28);
+      cursor: not-allowed;
+      transform: translateY(3px);
+    }
+
+    .card.winning-glow {
+      transform: scale(1.08);
+      box-shadow: 0 0 0 3px #facc15, 0 0 22px rgba(250, 204, 21, 0.9);
+      z-index: 25;
+    }
+
+    .card-corner {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      line-height: 1;
+      font-size: 0.78rem;
+    }
+    .card-corner.bottom {
+      align-self: flex-end;
+      transform: rotate(180deg);
+    }
+    .card-center {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      font-size: 1.4rem;
+      opacity: 0.92;
+    }
+
+    /* Mini Card Backs for AI seats */
+    .card-back {
+      width: 19px;
+      height: 27px;
+      border-radius: 3px;
+      background: repeating-linear-gradient(45deg, #1d4ed8, #1d4ed8 3px, #1e3a8a 3px, #1e3a8a 6px);
+      border: 1px solid #e2e8f0;
+      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.35);
+    }
+
+    /* Active turn glow */
+    .active-turn {
+      border-color: var(--gold) !important;
+      box-shadow: 0 0 0 2px rgba(245, 197, 66, 0.45), 0 0 16px rgba(245, 197, 66, 0.75);
+      background: rgba(245, 197, 66, 0.2) !important;
+      color: #fef08a !important;
+    }
+
+    /* Shuffle animation overlay */
+    .shuffle-deck {
+      position: relative;
+      width: 62px;
+      height: 88px;
+    }
+    .shuffle-card {
+      position: absolute;
+      inset: 0;
+      border-radius: 8px;
+      background: repeating-linear-gradient(45deg, #b91c1c, #b91c1c 4px, #991b1b 4px, #991b1b 8px);
+      border: 2px solid #f8fafc;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+    }
+    .shuffle-card:nth-child(1) { animation: riffleLeft 0.5s infinite alternate ease-in-out; }
+    .shuffle-card:nth-child(2) { animation: riffleRight 0.5s infinite alternate ease-in-out; }
+    .shuffle-card:nth-child(3) { animation: riffleMid 0.5s infinite alternate ease-in-out; }
+
+    @keyframes riffleLeft {
+      0% { transform: translateX(0) rotate(0deg); }
+      100% { transform: translateX(-30px) rotate(-14deg); }
+    }
+    @keyframes riffleRight {
+      0% { transform: translateX(0) rotate(0deg); }
+      100% { transform: translateX(30px) rotate(14deg); }
+    }
+    @keyframes riffleMid {
+      0% { transform: translateY(0) scale(1); }
+      100% { transform: translateY(-10px) scale(1.05); }
+    }
+
+    /* Flying card for dealing animation */
+    .flying-card {
+      position: fixed;
+      width: 34px;
+      height: 48px;
+      border-radius: 5px;
+      background: repeating-linear-gradient(45deg, #1d4ed8, #1d4ed8 3px, #1e3a8a 3px, #1e3a8a 6px);
+      border: 1.5px solid #fff;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+      z-index: 90;
+      pointer-events: none;
+      transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.36s ease;
+    }
+
+    /* Card pop-in on trick table */
+    .trick-slot {
+      position: absolute;
+      animation: cardPop 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .trick-slot.p0 { bottom: 6px; left: 50%; transform: translateX(-50%); }
+    .trick-slot.p2 { top: 6px; left: 50%; transform: translateX(-50%); }
+    .trick-slot.p1 { right: 8px; top: 50%; transform: translateY(-50%); }
+    .trick-slot.p3 { left: 8px; top: 50%; transform: translateY(-50%); }
+
+    @keyframes cardPop {
+      from { opacity: 0; scale: 0.72; }
+      to { opacity: 1; scale: 1; }
+    }
+
+    /* Chudi / Coat Stamp Banner */
+    .chudi-stamp {
+      display: inline-block;
+      margin: 10px 0;
+      padding: 6px 18px;
+      border: 3px solid #f43f5e;
+      color: #ffe4e6;
+      background: rgba(225, 29, 72, 0.28);
+      font-size: 2.75rem;
+      box-shadow: 0 0 28px #facc15;
+      text-shadow: 0 0 14px #f43f5e;
+      font-weight: 900;
+      letter-spacing: 1.8px;
+      text-transform: uppercase;
+      border-radius: 8px;
+      transform: rotate(-4deg);
+      animation: stampSlam 0.45s cubic-bezier(0.17, 0.89, 0.32, 1.49);
+    }
+    @keyframes stampSlam {
+      0% { transform: scale(2.4) rotate(-14deg); opacity: 0; }
+      100% { transform: scale(1) rotate(-4deg); opacity: 1; }
+    }
+
+    /* Confetti */
+    .confetti-piece {
+      position: fixed;
+      top: -14px;
+      width: 9px;
+      height: 15px;
+      z-index: 120;
+      pointer-events: none;
+      animation: confettiFall 2.9s linear forwards;
+    }
+    @keyframes confettiFall {
+      to {
+        transform: translateY(108vh) rotate(720deg);
+        opacity: 0;
+      }
+    }
+
+    /* Scrollbar for player hand on small screens */
+    .hand-scroll::-webkit-scrollbar { height: 4px; }
+    .hand-scroll::-webkit-scrollbar-thumb {
+      background: rgba(245, 197, 66, 0.4);
+      border-radius: 999px;
+    }
+    #playerHand { flex-wrap: wrap; justify-content: center; overflow: visible; row-gap: 6px; }
+    #playerHand > .card { flex: 0 0 calc((100% - 24px) / 7); max-width: 58px; }
+    @media (min-width: 640px) { #playerHand > .card { flex-basis: 68px; max-width: 68px; } }
+    :root { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); background: #062814; }
+  </style>
+</head>
+<body>
+  <div class="felt-overlay"></div>
+
+  <!-- Top Header -->
+  <header class="glass-panel relative z-20 px-3 py-2 sm:px-5 flex flex-wrap items-center justify-between gap-2">
+    <div class="flex items-center gap-2">
+      <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-amber-400 to-amber-600 text-slate-950 font-black flex items-center justify-center shadow">
+        10
+      </div>
+      <div class="flex flex-col">
+        <h1 class="font-display text-base sm:text-lg font-bold text-amber-300 tracking-wide leading-tight">Dehla Pakad</h1>
+        <span id="roomCodeBadge" class="hidden text-[10px] font-bold text-emerald-300 tracking-wider">Room: <b id="activeRoomCode">----</b></span>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+      <select id="matchModeSelect" aria-label="Match Mode" class="text-xs font-semibold rounded-lg bg-slate-900/90 border border-white/20 text-white px-2.5 py-1.5 focus:outline-none">
+        <option value="1">Single Round</option>
+        <option value="3">Best of 3</option>
+        <option value="5">Best of 5</option>
+        <option value="7">Best of 7</option>
+      </select>
+      <button id="sarHistoryBtn" class="text-xs font-semibold rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 text-white px-2.5 py-1.5 transition">
+        Sar History (0)
+      </button>
+      <button id="leaveLobbyBtn" class="hidden text-xs font-semibold rounded-lg bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/40 text-rose-200 px-2.5 py-1.5 transition">
+        Leave Room
+      </button>
+      <button id="newMatchBtn" class="text-xs font-extrabold rounded-lg bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 px-3 py-1.5 shadow transition active:scale-95">
+        New Match
+      </button>
+    </div>
+  </header>
+
+  <!-- Scoreboard Strip -->
+  <section class="relative z-15 grid grid-cols-[1fr_auto_1fr] gap-2 px-2.5 py-2 sm:px-5 bg-black/25 border-b border-white/10 text-xs">
+    <!-- Team A -->
+    <div class="rounded-xl bg-white/5 border border-white/10 border-l-4 border-l-sky-400 px-2.5 py-1.5 flex flex-col gap-1">
+      <div class="flex items-center justify-between gap-1 flex-wrap">
+        <span class="font-bold text-sky-300">Team A (You &amp; P2)</span>
+        <span id="chudiBadgeA" class="chudi-badge hidden">Coat</span>
+      </div>
+      <div class="flex items-center gap-2.5 text-[11px] text-slate-200 flex-wrap">
+        <span>Wins: <b id="winsA" class="text-white">0</b></span>
+        <span>Sar: <b id="sarA" class="text-sky-300">0</b></span>
+        <span>Dehla: <b id="tensCountA" class="text-amber-300">0</b></span>
+      </div>
+      <!-- ONLY captured 10s appear here -->
+      <div id="tensCapturedA" class="flex items-center gap-1 min-h-[20px] flex-wrap"></div>
+    </div>
+
+    <!-- Turup Indicator -->
+    <div class="rounded-xl bg-black/40 border border-amber-400/40 px-3 py-1 flex flex-col items-center justify-center min-w-[74px]">
+      <span class="text-[9px] font-bold uppercase tracking-wider text-amber-300">Turup</span>
+      <span id="trumpDisplay" class="text-xl font-black leading-tight text-white mt-0.5">?</span>
+    </div>
+
+    <!-- Team B -->
+    <div class="rounded-xl bg-white/5 border border-white/10 border-r-4 border-r-rose-400 px-2.5 py-1.5 flex flex-col gap-1 text-right">
+      <div class="flex items-center justify-between flex-row-reverse gap-1 flex-wrap">
+        <span class="font-bold text-rose-300">Team B (P1 &amp; P3)</span>
+        <span id="chudiBadgeB" class="chudi-badge hidden">Coat</span>
+      </div>
+      <div class="flex items-center justify-end gap-2.5 text-[11px] text-slate-200 flex-wrap">
+        <span>Wins: <b id="winsB" class="text-white">0</b></span>
+        <span>Sar: <b id="sarB" class="text-rose-300">0</b></span>
+        <span>Dehla: <b id="tensCountB" class="text-amber-300">0</b></span>
+      </div>
+      <!-- ONLY captured 10s appear here -->
+      <div id="tensCapturedB" class="flex items-center justify-end gap-1 min-h-[20px] flex-wrap"></div>
+    </div>
+  </section>
+
+  <!-- Main Card Table -->
+  <main class="relative z-10 flex-1 flex flex-col justify-between p-2 sm:p-3 max-w-5xl w-full mx-auto">
+    <div id="statusBanner" class="mx-auto mb-1.5 px-4 py-1 rounded-full bg-black/45 border border-amber-300/30 text-xs font-semibold text-amber-200 text-center max-w-full shadow">
+      Preparing the deck...
+    </div>
+
+    <div class="relative flex-1 grid grid-cols-[62px_1fr_62px] sm:grid-cols-[96px_1fr_96px] grid-rows-[auto_1fr_auto] items-center gap-1.5 sm:gap-3 min-h-[360px]">
+      <!-- Shuffle Animation Overlay -->
+      <div id="shuffleOverlay" class="hidden absolute inset-0 z-30 rounded-2xl bg-emerald-950/60 backdrop-blur-[2px] flex-col items-center justify-center gap-3 pointer-events-none">
+        <div class="shuffle-deck">
+          <div class="shuffle-card"></div>
+          <div class="shuffle-card"></div>
+          <div class="shuffle-card"></div>
+        </div>
+        <div id="shuffleText" class="text-xs sm:text-sm font-bold text-amber-200 bg-black/60 px-3 py-1 rounded-full border border-amber-400/40">
+          Shuffling deck...
+        </div>
+      </div>
+
+      <!-- Top Seat: P2 (Partner) -->
+      <div id="seat2" class="col-span-3 row-start-1 flex flex-col items-center gap-1">
+        <div id="pill2" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/45 border border-sky-400/40 text-xs font-bold transition-all">
+          <span>P2 (Partner)</span>
+          <span id="count2" class="text-[10px] bg-black/40 px-1.5 rounded text-slate-200">0</span>
+        </div>
+        <div id="backs2" class="flex flex-wrap justify-center gap-0.5 max-w-[200px] min-h-[27px]"></div>
+      </div>
+
+      <!-- Left Seat: P3 (Opponent) -->
+      <div id="seat3" class="col-start-1 row-start-2 flex flex-col items-center gap-1">
+        <div id="pill3" class="inline-flex flex-col sm:flex-row items-center gap-0.5 sm:gap-1 px-2 py-1 rounded-xl bg-black/45 border border-rose-400/40 text-[11px] font-bold transition-all text-center">
+          <span>P3</span>
+          <span id="count3" class="text-[10px] bg-black/40 px-1.5 rounded text-slate-200">0</span>
+        </div>
+        <div id="backs3" class="flex flex-wrap justify-center gap-0.5 max-w-[56px] sm:max-w-[84px]"></div>
+      </div>
+
+      <!-- Center Trick Table -->
+      <div id="centerTable" class="arena-center col-start-2 row-start-2 relative h-[185px] sm:h-[225px] rounded-full flex items-center justify-center">
+        <div id="trickContainer"></div>
+      </div>
+
+      <!-- Right Seat: P1 (Opponent) -->
+      <div id="seat1" class="col-start-3 row-start-2 flex flex-col items-center gap-1">
+        <div id="pill1" class="inline-flex flex-col sm:flex-row items-center gap-0.5 sm:gap-1 px-2 py-1 rounded-xl bg-black/45 border border-rose-400/40 text-[11px] font-bold transition-all text-center">
+          <span>P1</span>
+          <span id="count1" class="text-[10px] bg-black/40 px-1.5 rounded text-slate-200">0</span>
+        </div>
+        <div id="backs1" class="flex flex-wrap justify-center gap-0.5 max-w-[56px] sm:max-w-[84px]"></div>
+      </div>
+
+      <!-- Bottom Seat: P0 (You) -->
+      <div id="seat0" class="col-span-3 row-start-3 flex flex-col items-center gap-1 mt-1">
+        <div id="pill0" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/45 border border-sky-400/50 text-xs font-bold transition-all">
+          <span>You (P0)</span>
+          <span id="count0" class="text-[10px] bg-black/40 px-1.5 rounded text-slate-200">0</span>
+        </div>
+        <div id="playerHand" class="hand-scroll flex items-end justify-center gap-1 sm:gap-1.5 w-full overflow-x-auto px-2 pt-3 pb-1 min-h-[112px] sm:min-h-[124px]"></div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Sar History Modal -->
+  <div id="sarModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-lg max-h-[84vh] overflow-y-auto rounded-2xl bg-emerald-950 border border-amber-400/45 shadow-2xl p-4 sm:p-5">
+      <div class="flex items-center justify-between pb-2.5 mb-3 border-b border-white/15">
+        <h2 class="font-display text-lg font-bold text-amber-300">Sar History</h2>
+        <button id="closeSarModal" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold">Close</button>
+      </div>
+      <div class="flex justify-between text-xs mb-3 bg-black/30 rounded-lg px-3 py-2 border border-white/10">
+        <span>Team A Sar: <b id="modalSarA" class="text-sky-300">0</b></span>
+        <span>Team B Sar: <b id="modalSarB" class="text-rose-300">0</b></span>
+      </div>
+      <div id="sarHistoryList" class="space-y-2">
+        <p class="text-xs text-slate-300 text-center py-4">No completed Sar yet.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Round / Match Winner Announcement Modal -->
+  <div id="endModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-2xl bg-emerald-950 border border-amber-400/55 shadow-2xl p-6 text-center">
+      <h2 id="endTitle" class="font-display text-2xl font-bold text-amber-300 mb-1">Round Over</h2>
+      <div id="endChudiContainer"></div>
+      <p id="endSummary" class="text-sm text-slate-200 my-3 leading-relaxed"></p>
+      <div class="flex items-center justify-center gap-2.5 mt-4 flex-wrap">
+        <button id="endViewSarBtn" class="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-semibold">
+          View Sar History
+        </button>
+        <button id="nextRoundBtn" class="px-5 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 text-xs sm:text-sm font-extrabold shadow-lg transition active:scale-95">
+          Next Round
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Multiplayer Lobby / Landing Overlay -->
+  <div id="lobbyOverlay" class="fixed inset-0 z-[60] bg-emerald-950/92 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-2xl bg-gradient-to-b from-emerald-900/95 to-slate-950/95 border border-amber-400/45 shadow-2xl p-5 sm:p-6">
+      <div class="text-center mb-4">
+        <div class="w-12 h-12 mx-auto mb-2 rounded-xl bg-gradient-to-br from-amber-400 to-amber-600 text-slate-950 font-black text-xl flex items-center justify-center shadow-lg">10</div>
+        <h2 class="font-display text-2xl font-bold text-amber-300">Dehla Pakad</h2>
+        <p class="text-xs text-slate-300 mt-1">Play real-time with friends or solo vs smart AI bots</p>
+      </div>
+
+      <!-- Entry View -->
+      <div id="lobbyEntryView" class="space-y-3">
+        <div>
+          <label for="playerNameInput" class="block text-xs font-semibold text-amber-200 mb-1">Your Name</label>
+          <input id="playerNameInput" type="text" maxlength="16" placeholder="Enter your name" class="w-full rounded-xl bg-black/40 border border-white/20 px-3 py-2 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-amber-400" />
+        </div>
+
+        <button id="createRoomBtn" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-extrabold text-sm shadow-lg transition active:scale-[0.98]">
+          Create Multiplayer Room
+        </button>
+
+        <div class="flex items-center gap-2">
+          <input id="joinCodeInput" type="text" maxlength="6" placeholder="ROOM CODE" class="flex-1 uppercase rounded-xl bg-black/40 border border-white/20 px-3 py-2 text-sm text-white font-bold tracking-widest placeholder-slate-400 focus:outline-none focus:border-amber-400" />
+          <button id="joinRoomBtn" class="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-sm transition active:scale-95">
+            Join Room
+          </button>
+        </div>
+
+        <div class="relative flex py-1 items-center">
+          <div class="flex-grow border-t border-white/15"></div>
+          <span class="flex-shrink mx-3 text-[11px] text-slate-400 font-semibold">OR</span>
+          <div class="flex-grow border-t border-white/15"></div>
+        </div>
+
+        <button id="playSoloBtn" class="w-full py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white font-bold text-sm transition active:scale-[0.98]">
+          Play Solo vs AI Bots
+        </button>
+
+        <p id="lobbyError" class="hidden text-xs text-rose-300 bg-rose-500/15 border border-rose-400/30 rounded-lg px-3 py-2 text-center"></p>
+      </div>
+
+      <!-- Waiting Room View -->
+      <div id="lobbyWaitingView" class="hidden space-y-3">
+        <div class="flex items-center justify-between bg-black/40 border border-amber-400/35 rounded-xl px-3 py-2">
+          <div>
+            <span class="text-[10px] uppercase tracking-wider text-amber-300 font-bold block">Room Code</span>
+            <span id="waitingRoomCode" class="text-xl font-black tracking-widest text-white">----</span>
+          </div>
+          <button id="copyRoomCodeBtn" class="px-3 py-1.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/35 border border-amber-400/40 text-amber-200 text-xs font-bold transition">
+            Copy Code
+          </button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 text-xs">
+          <div id="waitSeat0" class="rounded-xl bg-white/5 border border-sky-400/35 p-2.5">
+            <span class="text-[10px] text-sky-300 font-bold block">Seat 0 • Team A</span>
+            <span class="seat-name font-bold text-white">Waiting...</span>
+          </div>
+          <div id="waitSeat1" class="rounded-xl bg-white/5 border border-rose-400/35 p-2.5">
+            <span class="text-[10px] text-rose-300 font-bold block">Seat 1 • Team B</span>
+            <span class="seat-name font-bold text-slate-400">Open (AI Bot)</span>
+          </div>
+          <div id="waitSeat2" class="rounded-xl bg-white/5 border border-sky-400/35 p-2.5">
+            <span class="text-[10px] text-sky-300 font-bold block">Seat 2 • Team A</span>
+            <span class="seat-name font-bold text-slate-400">Open (AI Bot)</span>
+          </div>
+          <div id="waitSeat3" class="rounded-xl bg-white/5 border border-rose-400/35 p-2.5">
+            <span class="text-[10px] text-rose-300 font-bold block">Seat 3 • Team B</span>
+            <span class="seat-name font-bold text-slate-400">Open (AI Bot)</span>
+          </div>
+        </div>
+
+        <div id="hostControls" class="hidden space-y-2 pt-1">
+          <div class="flex items-center justify-between text-xs">
+            <label for="lobbyMatchMode" class="text-slate-200 font-semibold">Match Mode:</label>
+            <select id="lobbyMatchMode" class="rounded-lg bg-slate-900 border border-white/20 text-white px-2.5 py-1 text-xs font-semibold">
+              <option value="1">Single Round</option>
+              <option value="3">Best of 3</option>
+              <option value="5">Best of 5</option>
+              <option value="7">Best of 7</option>
+            </select>
+          </div>
+          <button id="startMultiGameBtn" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-extrabold text-sm shadow-lg transition">
+            Start Game (Fill Empty Seats with AI)
+          </button>
+        </div>
+
+        <p id="waitingGuestMsg" class="hidden text-xs text-amber-200 text-center bg-black/30 rounded-lg py-2 px-3">
+          Waiting for the host to start the game...
+        </p>
+
+        <button id="cancelWaitBtn" class="w-full py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold text-slate-200 transition">
+          Leave Waiting Room
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Firebase SDK + Full Game Engine -->
+  <script type="module">
+    let initializeApp, getAuth, signInAnonymously, signInWithCustomToken, getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot;
+
+    // =========================================================================
+    // FIREBASE INIT (Gracefully handles missing config for Solo mode)
+    // =========================================================================
+    const appId = typeof __app_id !== "undefined" ? __app_id : "default-app-id";
+    let db = null;
+    let auth = null;
+    let currentUser = null;
+    let roomUnsubscribe = null;
+
+    async function ensureFirebase() {
+      if (currentUser && db) return true;
+      if (typeof __firebase_config === "undefined" || !__firebase_config) return false;
+      try {
+        if (!db) {
+          const base = "https://www.gstatic.com/firebasejs/11.6.1/firebase-";
+          ({ initializeApp } = await import(base + "app.js"));
+          ({ getAuth, signInAnonymously, signInWithCustomToken } = await import(base + "auth.js"));
+          ({ getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot } = await import(base + "firestore.js"));
+          const firebaseConfig = JSON.parse(__firebase_config);
+          const app = initializeApp(firebaseConfig);
+          db = getFirestore(app);
+          auth = getAuth(app);
+        }
+        if (typeof __initial_auth_token !== "undefined" && __initial_auth_token) {
+          const cred = await signInWithCustomToken(auth, __initial_auth_token);
+          currentUser = cred.user;
+        } else {
+          const cred = await signInAnonymously(auth);
+          currentUser = cred.user;
+        }
+        return Boolean(currentUser);
+      } catch (err) {
+        console.error("Firebase init failed:", err);
+        return false;
+      }
+    }
+
+    // =========================================================================
+    // CONSTANTS & GAME STATE
+    // =========================================================================
+    const SUITS = [
+      { key: "S", symbol: "♠", name: "Spades", color: "black" },
+      { key: "H", symbol: "♥", name: "Hearts", color: "red" },
+      { key: "D", symbol: "♦", name: "Diamonds", color: "red" },
+      { key: "C", symbol: "♣", name: "Clubs", color: "black" }
+    ];
+    const RANKS = [
+      { label: "2", value: 2 }, { label: "3", value: 3 }, { label: "4", value: 4 },
+      { label: "5", value: 5 }, { label: "6", value: 6 }, { label: "7", value: 7 },
+      { label: "8", value: 8 }, { label: "9", value: 9 }, { label: "10", value: 10 },
+      { label: "J", value: 11 }, { label: "Q", value: 12 }, { label: "K", value: 13 },
+      { label: "A", value: 14 }
+    ];
+    const TEAM_OF = [0, 1, 0, 1]; // Team A = Seat 0 & 2, Team B = Seat 1 & 3
+
+    const state = {
+      mode: "SOLO", // "SOLO" | "MULTI"
+      roomCode: null,
+      mySeat: 0,
+      isHost: true,
+      seats: [
+        { uid: "local", name: "You", isAI: false },
+        { uid: "ai1", name: "Bot P1", isAI: true },
+        { uid: "ai2", name: "Bot P2", isAI: true },
+        { uid: "ai3", name: "Bot P3", isAI: true }
+      ],
+      matchMode: 1,
+      wins: [0, 0],
+      chudi: [false, false],
+      dealer: 3,
+      hands: [[], [], [], []],
+      remainingDeck: [],
+      trumpSuit: null,
+      trumpOpenedThisTrick: false,
+      currentPlayer: 0,
+      trick: [],
+      leadSuit: null,
+      teamTens: [[], []],
+      teamSar: [0, 0],
+      sarHistory: [],
+      phase: "IDLE", // IDLE | LOBBY | SHUFFLING | PLAYING | ROUND_OVER
+      statusMsg: "Welcome to Dehla Pakad!",
+      lastEventId: null,
+      busy: false
+    };
+
+    let roundId = 0; // bumps to cancel stale async work
+    let pendingMove = null; // guest move awaiting the host
+    const esc = v => String(v).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+    const $ = id => document.getElementById(id);
+    const sleep = ms => new Promise(res => setTimeout(res, ms));
+    const suitInfo = key => SUITS.find(s => s.key === key);
+
+    function seatToScreenSlot(seat) {
+      // Perspective rotation: local player's seat is ALWAYS slot 0 (bottom)
+      return (seat - state.mySeat + 4) % 4;
+    }
+
+    function seatName(seat) {
+      const s = state.seats[seat];
+      if (!s) return `P${seat}`;
+      return seat === state.mySeat ? `${s.name} (You)` : s.name;
+    }
+
+    function createDeck() {
+      const deck = [];
+      for (const s of SUITS) {
+        for (const r of RANKS) {
+          deck.push({ suit: s.key, symbol: s.symbol, color: s.color, label: r.label, value: r.value });
+        }
+      }
+      for (let i = deck.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [deck[i], deck[j]] = [deck[j], deck[i]];
+      }
+      return deck;
+    }
+
+    function sortHand(hand) {
+      const order = { S: 0, H: 1, D: 2, C: 3 };
+      hand.sort((a, b) => (order[a.suit] !== order[b.suit] ? order[a.suit] - order[b.suit] : b.value - a.value));
+    }
+
+    function setStatus(msg) {
+      state.statusMsg = msg;
+      $("statusBanner").textContent = msg;
+    }
+
+    function generateRoomCode() {
+      const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+      let code = "";
+      for (let i = 0; i < 5; i++) code += chars[Math.floor(Math.random() * chars.length)];
+      return code;
+    }
+
+    function roomDocRef(code) {
+      return doc(db, "artifacts", appId, "public", "data", "dehla_rooms", code);
+    }
+
+    function serializeStateForFirestore(extra = {}) {
+      return {
+        seats: state.seats,
+        matchMode: state.matchMode,
+        wins: state.wins,
+        chudi: state.chudi,
+        dealer: state.dealer,
+        handsJson: JSON.stringify(state.hands),
+        remainingDeckJson: JSON.stringify(state.remainingDeck),
+        trumpSuit: state.trumpSuit,
+        trumpOpenedThisTrick: state.trumpOpenedThisTrick,
+        currentPlayer: state.currentPlayer,
+        trick: state.trick,
+        leadSuit: state.leadSuit,
+        teamTensJson: JSON.stringify(state.teamTens),
+        teamSar: state.teamSar,
+        sarHistoryJson: JSON.stringify(state.sarHistory),
+        phase: state.phase,
+        statusMsg: state.statusMsg,
+        roundKey: state.roundKey ?? 0,
+        updatedAt: Date.now(),
+        ...extra
+      };
+    }
+
+    async function syncStateToRoom(extra = {}) {
+      if (state.mode !== "MULTI" || !db || !currentUser || !state.roomCode) return;
+      try {
+        await updateDoc(roomDocRef(state.roomCode), serializeStateForFirestore(extra));
+      } catch (err) {
+        console.error("Failed to sync room state:", err);
+      }
+    }
+
+    // =========================================================================
+    // UI RENDERING (Perspective-Aware)
+    // =========================================================================
+    function updateScoreboard() {
+      $("winsA").textContent = state.wins[0];
+      $("winsB").textContent = state.wins[1];
+      $("sarA").textContent = state.teamSar[0];
+      $("sarB").textContent = state.teamSar[1];
+      $("tensCountA").textContent = state.teamTens[0].length;
+      $("tensCountB").textContent = state.teamTens[1].length;
+      $("sarHistoryBtn").textContent = `Sar History (${state.sarHistory.length})`;
+
+      $("chudiBadgeA").classList.toggle("hidden", !state.chudi[0]);
+      $("chudiBadgeB").classList.toggle("hidden", !state.chudi[1]);
+
+      // Display ONLY captured 10s (no empty slots or hints for remaining 10s)
+      [0, 1].forEach(t => {
+        const el = t === 0 ? $("tensCapturedA") : $("tensCapturedB");
+        el.innerHTML = "";
+        for (const c of state.teamTens[t]) {
+          const chip = document.createElement("span");
+          chip.className = `ten-chip ${c.color}`;
+          chip.textContent = `10${c.symbol}`;
+          el.appendChild(chip);
+        }
+      });
+
+      const trumpEl = $("trumpDisplay");
+      if (state.trumpSuit) {
+        const info = suitInfo(state.trumpSuit);
+        trumpEl.textContent = info.symbol;
+        trumpEl.className = `text-xl font-black leading-tight mt-0.5 ${info.color === "red" ? "text-rose-400" : "text-white"}`;
+      } else {
+        trumpEl.textContent = "?";
+        trumpEl.className = "text-xl font-black leading-tight mt-0.5 text-amber-200";
+      }
+
+      $("matchModeSelect").value = String(state.matchMode);
+      $("matchModeSelect").disabled = state.mode === "MULTI" && !state.isHost;
+      $("newMatchBtn").classList.toggle("hidden", state.mode === "MULTI" && !state.isHost);
+      $("leaveLobbyBtn").classList.toggle("hidden", state.mode !== "MULTI");
+      $("roomCodeBadge").classList.toggle("hidden", state.mode !== "MULTI");
+      if (state.roomCode) $("activeRoomCode").textContent = state.roomCode;
+    }
+
+    function createCardElement(card) {
+      const div = document.createElement("div");
+      div.className = `card ${card.color} ${card.value === 10 ? "is-ten" : ""}`;
+      div.innerHTML = `
+        <div class="card-corner"><span>${card.label}</span><span>${card.symbol}</span></div>
+        <div class="card-center">${card.symbol}</div>
+        <div class="card-corner bottom"><span>${card.label}</span><span>${card.symbol}</span></div>
+      `;
+      return div;
+    }
+
+    function renderSeats() {
+      for (let seat = 0; seat < 4; seat++) {
+        const slot = seatToScreenSlot(seat);
+        const pill = $(`pill${slot}`);
+        const countEl = $(`count${slot}`);
+        const handLen = (state.hands[seat] || []).length;
+        const label = slot === 0
+          ? `${state.seats[seat]?.name || "You"} (You • Team ${TEAM_OF[seat] === 0 ? "A" : "B"})`
+          : slot === 2
+            ? `${state.seats[seat]?.name || "Partner"} (Partner)`
+            : state.seats[seat]?.name || `P${seat}`;
+
+        pill.innerHTML = `<span>${esc(label)}</span><span id="count${slot}" class="text-[10px] bg-black/40 px-1.5 rounded text-slate-200">${handLen}</span>`;
+        if (seat === state.dealer) {
+          const dot = document.createElement("span");
+          dot.className = "text-[9px] font-black bg-amber-400 text-slate-950 px-1 rounded";
+          dot.textContent = "D";
+          pill.appendChild(dot);
+        }
+
+        pill.classList.toggle("active-turn", state.phase === "PLAYING" && state.currentPlayer === seat);
+
+        if (slot !== 0) {
+          const backs = $(`backs${slot}`);
+          backs.innerHTML = "";
+          const show = Math.min(handLen, 9);
+          for (let i = 0; i < show; i++) {
+            const b = document.createElement("div");
+            b.className = "card-back";
+            backs.appendChild(b);
+          }
+        }
+      }
+    }
+
+    function getLegalCards(seat) {
+      const hand = state.hands[seat] || [];
+      if (!state.leadSuit) return hand;
+      const follow = hand.filter(c => c.suit === state.leadSuit);
+      return follow.length > 0 ? follow : hand;
+    }
+
+    function renderPlayerHand() {
+      const container = $("playerHand");
+      container.innerHTML = "";
+      const myHand = state.hands[state.mySeat] || [];
+      const isMyTurn = state.phase === "PLAYING" && state.currentPlayer === state.mySeat && !state.busy;
+      const legal = isMyTurn ? new Set(getLegalCards(state.mySeat)) : new Set();
+
+      for (const card of myHand) {
+        const el = createCardElement(card);
+        if (isMyTurn) {
+          if (legal.has(card)) {
+            el.classList.add("playable");
+            el.addEventListener("click", () => handleHumanPlay(card));
+          } else {
+            el.classList.add("disabled");
+          }
+        }
+        container.appendChild(el);
+      }
+    }
+
+    function renderTrick(winnerSeat = null) {
+      const tc = $("trickContainer");
+      tc.innerHTML = "";
+      for (const play of state.trick || []) {
+        const screenSlot = seatToScreenSlot(play.player);
+        const slot = document.createElement("div");
+        slot.className = `trick-slot p${screenSlot}`;
+        const cardEl = createCardElement(play.card);
+        if (winnerSeat !== null && play.player === winnerSeat) {
+          cardEl.classList.add("winning-glow");
+        }
+        slot.appendChild(cardEl);
+        tc.appendChild(slot);
+      }
+    }
+
+    function renderAll() {
+      updateScoreboard();
+      renderSeats();
+      renderPlayerHand();
+      renderTrick();
+      $("statusBanner").textContent = state.statusMsg;
+    }
+
+    // =========================================================================
+    // ANIMATIONS: SHUFFLE, DEAL, CONFETTI
+    // =========================================================================
+    async function animateDeal(countPerPlayer, startSeat, pushCards = true) {
+      const center = $("centerTable").getBoundingClientRect();
+      const seatRects = [0, 1, 2, 3].map(slot => $(`seat${slot}`).getBoundingClientRect());
+      const startX = center.left + center.width / 2 - 17;
+      const startY = center.top + center.height / 2 - 24;
+      const myId = roundId;
+
+      for (let r = 0; r < countPerPlayer; r++) {
+        for (let step = 0; step < 4; step++) {
+          const seat = (startSeat + step) % 4;
+          if (pushCards) {
+            if (state.remainingDeck.length === 0) return;
+            state.hands[seat].push(state.remainingDeck.pop());
+          }
+          const slot = seatToScreenSlot(seat);
+          const flying = document.createElement("div");
+          flying.className = "flying-card";
+          flying.style.left = `${startX}px`;
+          flying.style.top = `${startY}px`;
+          document.body.appendChild(flying);
+
+          const target = seatRects[slot];
+          const dx = (target.left + target.width / 2 - 17) - startX;
+          const dy = (target.top + target.height / 2 - 24) - startY;
+
+          requestAnimationFrame(() => {
+            flying.style.transform = `translate(${dx}px, ${dy}px) rotate(${(Math.random() - 0.5) * 22}deg)`;
+            flying.style.opacity = "0.18";
+          });
+
+          setTimeout(() => flying.remove(), 380);
+          await sleep(42);
+          if (myId !== roundId) return;
+        }
+      }
+      if (pushCards) {
+        for (let s = 0; s < 4; s++) sortHand(state.hands[s]);
+      }
+      renderAll();
+    }
+
+    function launchConfetti() {
+      const colors = ["#f5c542", "#38bdf8", "#fb7185", "#4ade80", "#f8fafc", "#a78bfa"];
+      for (let i = 0; i < 50; i++) {
+        const piece = document.createElement("div");
+        piece.className = "confetti-piece";
+        piece.style.left = `${Math.random() * 100}vw`;
+        piece.style.background = colors[Math.floor(Math.random() * colors.length)];
+        piece.style.animationDuration = `${2 + Math.random() * 1.4}s`;
+        piece.style.transform = `rotate(${Math.random() * 360}deg)`;
+        document.body.appendChild(piece);
+        setTimeout(() => piece.remove(), 3600);
+      }
+    }
+
+    // =========================================================================
+    // LOBBY & MULTIPLAYER ROOM MANAGEMENT
+    // =========================================================================
+    function showLobbyError(msg) {
+      const el = $("lobbyError");
+      el.textContent = msg;
+      el.classList.remove("hidden");
+    }
+
+    function renderWaitingRoom() {
+      $("lobbyEntryView").classList.add("hidden");
+      $("lobbyWaitingView").classList.remove("hidden");
+      $("waitingRoomCode").textContent = state.roomCode || "----";
+
+      for (let i = 0; i < 4; i++) {
+        const box = $(`waitSeat${i}`);
+        const nameEl = box.querySelector(".seat-name");
+        const s = state.seats[i];
+        if (s && !s.isAI) {
+          nameEl.textContent = i === state.mySeat ? `${s.name} (You)` : s.name;
+          nameEl.className = "seat-name font-bold text-white";
+        } else {
+          nameEl.textContent = "Open (AI Bot)";
+          nameEl.className = "seat-name font-bold text-slate-400";
+        }
+      }
+
+      $("hostControls").classList.toggle("hidden", !state.isHost);
+      $("waitingGuestMsg").classList.toggle("hidden", state.isHost);
+      $("lobbyMatchMode").value = String(state.matchMode);
+    }
+
+    function subscribeToRoom(code) {
+      if (roomUnsubscribe) roomUnsubscribe();
+      roomUnsubscribe = onSnapshot(
+        roomDocRef(code),
+        async snap => {
+          if (!snap.exists()) return;
+          const data = snap.data();
+
+          if (state.isHost && state.phase !== "LOBBY") {
+            // Host state is authoritative; only take guest moves
+            pendingMove = data.move || null;
+            maybeAiTurn();
+            return;
+          }
+
+          const prevPhase = state.phase;
+          state.roundKey = data.roundKey ?? 0;
+          state.seats = data.seats || state.seats;
+          state.matchMode = data.matchMode ?? 1;
+          state.wins = data.wins || [0, 0];
+          state.chudi = data.chudi || [false, false];
+          state.dealer = data.dealer ?? 3;
+          state.hands = data.handsJson ? JSON.parse(data.handsJson) : [[], [], [], []];
+          state.remainingDeck = data.remainingDeckJson ? JSON.parse(data.remainingDeckJson) : [];
+          state.trumpSuit = data.trumpSuit ?? null;
+          state.trumpOpenedThisTrick = Boolean(data.trumpOpenedThisTrick);
+          state.currentPlayer = data.currentPlayer ?? 0;
+          state.trick = data.trick || [];
+          state.leadSuit = data.leadSuit ?? null;
+          state.teamTens = data.teamTensJson ? JSON.parse(data.teamTensJson) : [[], []];
+          state.teamSar = data.teamSar || [0, 0];
+          state.sarHistory = data.sarHistoryJson ? JSON.parse(data.sarHistoryJson) : [];
+          state.phase = data.phase || "LOBBY";
+          state.statusMsg = data.statusMsg || "";
+
+          if (state.phase === "LOBBY") {
+            $("lobbyOverlay").classList.remove("hidden");
+            renderWaitingRoom();
+            return;
+          }
+
+          $("lobbyOverlay").classList.add("hidden");
+
+          if (state.phase === "SHUFFLING" && prevPhase !== "SHUFFLING") {
+            $("endModal").classList.add("hidden");
+            $("shuffleText").textContent = `${seatName(state.dealer)} is shuffling...`;
+            $("shuffleOverlay").classList.remove("hidden");
+            $("shuffleOverlay").classList.add("flex");
+          } else if (state.phase !== "SHUFFLING") {
+            $("shuffleOverlay").classList.add("hidden");
+            $("shuffleOverlay").classList.remove("flex");
+          }
+
+          if (state.phase === "ROUND_OVER" && prevPhase !== "ROUND_OVER") {
+            showRoundEndModal();
+          } else if (state.phase !== "ROUND_OVER") {
+            $("endModal").classList.add("hidden");
+          }
+
+          renderAll();
+
+        },
+        err => {
+          console.error("Room snapshot error:", err);
+          showLobbyError("Connection lost. Please try again.");
+        }
+      );
+    }
+
+    async function createMultiplayerRoom() {
+      $("lobbyError").classList.add("hidden");
+      const name = $("playerNameInput").value.trim() || "Player 1";
+      const ok = await ensureFirebase();
+      if (!ok) {
+        showLobbyError("Online multiplayer isn't configured in this preview. Try Solo vs AI Bots!");
+        return;
+      }
+
+      const code = generateRoomCode();
+      state.mode = "MULTI";
+      state.roomCode = code;
+      state.mySeat = 0;
+      state.isHost = true;
+      state.phase = "LOBBY";
+      state.seats = [
+        { uid: currentUser.uid, name, isAI: false },
+        { uid: "ai1", name: "Bot P1", isAI: true },
+        { uid: "ai2", name: "Bot P2", isAI: true },
+        { uid: "ai3", name: "Bot P3", isAI: true }
+      ];
+
+      await setDoc(roomDocRef(code), serializeStateForFirestore({ hostUid: currentUser.uid }));
+      subscribeToRoom(code);
+      renderWaitingRoom();
+    }
+
+    async function joinMultiplayerRoom() {
+      $("lobbyError").classList.add("hidden");
+      const code = $("joinCodeInput").value.trim().toUpperCase();
+      const name = $("playerNameInput").value.trim() || "Guest";
+      if (code.length < 4) {
+        showLobbyError("Please enter a valid Room Code.");
+        return;
+      }
+
+      const ok = await ensureFirebase();
+      if (!ok) {
+        showLobbyError("Online multiplayer isn't configured in this preview. Try Solo vs AI Bots!");
+        return;
+      }
+
+      const ref = roomDocRef(code);
+      const snap = await getDoc(ref);
+      if (!snap.exists()) {
+        showLobbyError("Room not found. Check the code and try again.");
+        return;
+      }
+
+      const data = snap.data();
+      const seats = data.seats || [];
+      let mySeat = seats.findIndex(s => s && s.uid === currentUser.uid);
+      if (mySeat === -1) {
+        if (data.phase !== "LOBBY") {
+          showLobbyError("This game has already started.");
+          return;
+        }
+        mySeat = seats.findIndex(s => !s || s.isAI);
+        if (mySeat === -1) {
+          showLobbyError("This room is already full (4/4 players).");
+          return;
+        }
+        seats[mySeat] = { uid: currentUser.uid, name, isAI: false };
+        await updateDoc(ref, { seats });
+      }
+
+      state.mode = "MULTI";
+      state.roomCode = code;
+      state.mySeat = mySeat;
+      state.isHost = mySeat === 0;
+      state.seats = seats;
+      state.phase = "LOBBY";
+
+      subscribeToRoom(code);
+      renderWaitingRoom();
+    }
+
+    function leaveRoomToLobby() {
+      roundId++;
+      pendingMove = null;
+      $("shuffleOverlay").classList.add("hidden");
+      $("shuffleOverlay").classList.remove("flex");
+      if (roomUnsubscribe) {
+        roomUnsubscribe();
+        roomUnsubscribe = null;
+      }
+      state.mode = "SOLO";
+      state.roomCode = null;
+      state.mySeat = 0;
+      state.isHost = true;
+      state.phase = "IDLE";
+      $("endModal").classList.add("hidden");
+      $("lobbyEntryView").classList.remove("hidden");
+      $("lobbyWaitingView").classList.add("hidden");
+      $("lobbyOverlay").classList.remove("hidden");
+      updateScoreboard();
+    }
+
+    function startSoloMode() {
+      roundId++;
+      pendingMove = null;
+      $("shuffleOverlay").classList.add("hidden");
+      $("shuffleOverlay").classList.remove("flex");
+      const name = $("playerNameInput").value.trim() || "You";
+      if (roomUnsubscribe) {
+        roomUnsubscribe();
+        roomUnsubscribe = null;
+      }
+      state.mode = "SOLO";
+      state.roomCode = null;
+      state.mySeat = 0;
+      state.isHost = true;
+      state.seats = [
+        { uid: "local", name, isAI: false },
+        { uid: "ai1", name: "Bot P1", isAI: true },
+        { uid: "ai2", name: "Bot P2", isAI: true },
+        { uid: "ai3", name: "Bot P3", isAI: true }
+      ];
+      $("lobbyOverlay").classList.add("hidden");
+      startNewMatch();
+    }
+
+    // =========================================================================
+    // MATCH & ROUND FLOW
+    // =========================================================================
+    async function startNewMatch() {
+      if (state.mode === "MULTI" && !state.isHost) return;
+      state.matchMode = parseInt(state.mode === "MULTI" ? $("lobbyMatchMode").value : $("matchModeSelect").value, 10) || 1;
+      state.wins = [0, 0];
+      state.chudi = [false, false];
+      state.dealer = 3;
+      $("endModal").classList.add("hidden");
+      await startNewRound();
+    }
+
+    async function startNewRound() {
+      if (state.mode === "MULTI" && !state.isHost) return;
+      $("endModal").classList.add("hidden");
+      const myId = ++roundId;
+      pendingMove = null;
+      state.roundKey = Date.now();
+      state.phase = "SHUFFLING";
+      state.busy = true;
+      state.hands = [[], [], [], []];
+      state.remainingDeck = createDeck();
+      state.trumpSuit = null;
+      state.trumpOpenedThisTrick = false;
+      state.trick = [];
+      state.leadSuit = null;
+      state.teamTens = [[], []];
+      state.teamSar = [0, 0];
+      state.sarHistory = [];
+      state.currentPlayer = (state.dealer + 1) % 4;
+      setStatus(`${seatName(state.dealer)} is shuffling the deck...`);
+      renderAll();
+      await syncStateToRoom();
+
+      $("shuffleText").textContent = `${seatName(state.dealer)} is shuffling...`;
+      $("shuffleOverlay").classList.remove("hidden");
+      $("shuffleOverlay").classList.add("flex");
+      await sleep(1100);
+      if (myId !== roundId) return;
+      $("shuffleOverlay").classList.add("hidden");
+      $("shuffleOverlay").classList.remove("flex");
+
+      setStatus("Dealing 5 cards each to discover Turup...");
+      await animateDeal(5, state.currentPlayer, true);
+      if (myId !== roundId) return;
+
+      state.phase = "PLAYING";
+      state.busy = false;
+      setStatus(`Turup not open yet! ${seatName(state.currentPlayer)} leads.`);
+      renderAll();
+      await syncStateToRoom();
+      maybeAiTurn();
+    }
+
+    function compareCards(a, b, leadSuit, trumpSuit) {
+      const aTrump = trumpSuit && a.suit === trumpSuit;
+      const bTrump = trumpSuit && b.suit === trumpSuit;
+      if (aTrump && !bTrump) return 1;
+      if (bTrump && !aTrump) return -1;
+      if (aTrump && bTrump) return a.value - b.value;
+      const aLead = a.suit === leadSuit;
+      const bLead = b.suit === leadSuit;
+      if (aLead && !bLead) return 1;
+      if (bLead && !aLead) return -1;
+      if (a.suit === b.suit) return a.value - b.value;
+      return 0;
+    }
+
+    function determineTrickWinner() {
+      let best = state.trick[0];
+      for (let i = 1; i < state.trick.length; i++) {
+        if (compareCards(state.trick[i].card, best.card, state.leadSuit, state.trumpSuit) > 0) {
+          best = state.trick[i];
+        }
+      }
+      return best;
+    }
+
+    function chooseAiCard(seat) {
+      const legal = getLegalCards(seat);
+      if (legal.length === 1) return legal[0];
+      const myTeam = TEAM_OF[seat];
+
+      if (!state.leadSuit) {
+        const nonTen = legal.filter(c => c.value !== 10);
+        const pool = nonTen.length > 0 ? nonTen : legal;
+        pool.sort((a, b) => b.value - a.value);
+        return pool[0];
+      }
+
+      const currentBest = determineTrickWinner();
+      const partnerWinning = TEAM_OF[currentBest.player] === myTeam;
+      const winningCards = legal.filter(c => compareCards(c, currentBest.card, state.leadSuit, state.trumpSuit) > 0);
+      const trickHasTen = state.trick.some(t => t.card.value === 10);
+
+      if (!partnerWinning && winningCards.length > 0) {
+        winningCards.sort((a, b) => a.value - b.value);
+        if (trickHasTen) return winningCards[0];
+        return winningCards.find(c => c.value !== 10) || winningCards[0];
+      }
+
+      if (partnerWinning && state.trick.length === 3) {
+        const tenCard = legal.find(c => c.value === 10);
+        if (tenCard) return tenCard;
+      }
+
+      const nonTen = legal.filter(c => c.value !== 10);
+      const pool = nonTen.length > 0 ? nonTen : legal;
+      pool.sort((a, b) => a.value - b.value);
+      return pool[0];
+    }
+
+    const turnKey = () => `${state.roundKey}-${state.sarHistory.length}-${state.trick.length}`;
+
+    async function handleHumanPlay(card) {
+      if (state.phase !== "PLAYING" || state.currentPlayer !== state.mySeat || state.busy) return;
+      if (state.mode === "MULTI" && !state.isHost) {
+        await updateDoc(roomDocRef(state.roomCode), { move: { seat: state.mySeat, suit: card.suit, value: card.value, key: turnKey() } });
+        return;
+      }
+      if (!getLegalCards(state.mySeat).includes(card)) return;
+      await playCard(state.mySeat, card);
+    }
+
+    async function playCard(seat, card) {
+      const myId = roundId;
+      state.busy = true;
+      const idx = state.hands[seat].findIndex(c => c.suit === card.suit && c.value === card.value);
+      if (idx > -1) state.hands[seat].splice(idx, 1);
+
+      if (!state.leadSuit) {
+        state.leadSuit = card.suit;
+      } else if (!state.trumpSuit && card.suit !== state.leadSuit) {
+        state.trumpSuit = card.suit;
+        state.trumpOpenedThisTrick = true;
+        setStatus(`TURUP opened: ${suitInfo(state.trumpSuit).symbol} ${suitInfo(state.trumpSuit).name}!`);
+      }
+
+      state.trick.push({ player: seat, card });
+      renderAll();
+
+      if (state.trick.length < 4) {
+        state.currentPlayer = (state.currentPlayer + 1) % 4;
+        state.busy = false;
+        renderAll();
+        await syncStateToRoom();
+        maybeAiTurn();
+        return;
+      }
+
+      // Trick complete
+      const winnerPlay = determineTrickWinner();
+      renderTrick(winnerPlay.player);
+      await syncStateToRoom();
+      await sleep(750);
+      if (myId !== roundId) return;
+
+      const winnerTeam = TEAM_OF[winnerPlay.player];
+      const tensInTrick = state.trick.filter(t => t.card.value === 10).map(t => t.card);
+      const wonWithTrump = Boolean(
+        state.trumpSuit &&
+        winnerPlay.card.suit === state.trumpSuit &&
+        state.leadSuit !== state.trumpSuit
+      );
+
+      state.teamSar[winnerTeam]++;
+      state.teamTens[winnerTeam].push(...tensInTrick);
+      state.sarHistory.push({
+        sarNumber: state.sarHistory.length + 1,
+        winnerPlayer: winnerPlay.player,
+        winnerTeam,
+        winningCard: winnerPlay.card,
+        wonWithTrump,
+        tens: tensInTrick,
+        plays: [...state.trick]
+      });
+
+      const tenMsg = tensInTrick.length > 0 ? ` (+${tensInTrick.map(c => `10${c.symbol}`).join(", ")})` : "";
+      setStatus(`${seatName(winnerPlay.player)} wins Sar #${state.sarHistory.length}${tenMsg}`);
+
+      state.trick = [];
+      state.leadSuit = null;
+      state.currentPlayer = winnerPlay.player;
+      renderAll();
+      await syncStateToRoom();
+      await sleep(480);
+      if (myId !== roundId) return;
+
+      if (state.trumpOpenedThisTrick && state.remainingDeck.length > 0) {
+        state.trumpOpenedThisTrick = false;
+        const perPlayer = Math.floor(state.remainingDeck.length / 4);
+        setStatus(`Turup is ${suitInfo(state.trumpSuit).symbol}! Dealing remaining ${perPlayer} cards each...`);
+        await animateDeal(perPlayer, state.currentPlayer, true);
+      if (myId !== roundId) return;
+        await syncStateToRoom();
+      } else if (!state.trumpSuit && state.hands[0].length === 0 && state.remainingDeck.length > 0) {
+        const maxPerPlayer = Math.floor(state.remainingDeck.length / 4);
+        const dealCount = maxPerPlayer >= 5 ? 5 : Math.min(3, maxPerPlayer);
+        setStatus(`No Turup yet! Fallback deal: ${dealCount} more cards each...`);
+        await animateDeal(dealCount, state.currentPlayer, true);
+      if (myId !== roundId) return;
+        await syncStateToRoom();
+      }
+
+      if (state.hands.every(h => h.length === 0)) {
+        await finishRound();
+        return;
+      }
+
+      state.busy = false;
+      renderAll();
+      await syncStateToRoom();
+      maybeAiTurn();
+    }
+
+    function maybeAiTurn() {
+      if (state.phase !== "PLAYING" || state.busy) return;
+      const seat = state.currentPlayer;
+      const m = pendingMove;
+      if (state.mode === "MULTI" && state.isHost && m && m.seat === seat && m.key === turnKey()) {
+        const card = getLegalCards(seat).find(c => c.suit === m.suit && c.value === m.value);
+        pendingMove = null;
+        if (card) { playCard(seat, card); return; }
+      }
+      const isAiSeat = state.seats[seat]?.isAI;
+      if (!isAiSeat) return;
+      if (state.mode === "MULTI" && !state.isHost) return;
+
+      const myId = roundId;
+      setTimeout(() => {
+        if (myId !== roundId || state.phase !== "PLAYING" || state.currentPlayer !== seat || state.busy) return;
+        playCard(seat, chooseAiCard(seat));
+      }, 580);
+    }
+
+    function showRoundEndModal() {
+      const tA = state.teamTens[0].length;
+      const tB = state.teamTens[1].length;
+      const sA = state.teamSar[0];
+      const sB = state.teamSar[1];
+
+      let winnerTeam = 0;
+      let reason = "";
+      let isChudi = false;
+      let chudiMsg = "";
+
+      if (tA === 4 || tB === 4) {
+        winnerTeam = tA === 4 ? 0 : 1;
+        isChudi = true;
+        reason = "Captured all 4 Dehlas (10s)!";
+        chudiMsg = "COAT";
+      } else if (tA === 3 || tB === 3) {
+        winnerTeam = tA === 3 ? 0 : 1;
+        reason = "Won 3–1 on Dehlas (no Sar count, no Chudi).";
+      } else {
+        winnerTeam = sA > sB ? 0 : 1;
+        reason = `2–2 Dehla tie! Decided by Sar (${Math.max(sA, sB)}–${Math.min(sA, sB)}).`;
+      }
+
+      const neededWins = Math.ceil(state.matchMode / 2);
+      const matchWon = state.wins[winnerTeam] >= neededWins;
+      const winnerLabel = winnerTeam === 0 ? "Team A" : "Team B";
+
+      $("endTitle").textContent = isChudi
+        ? `👑 ${winnerLabel}: Coat chadane wali team${matchWon ? " (Match Winner 🏆)" : ""}`
+        : matchWon ? `🏆 ${winnerLabel}: Match Winner` : `👑 ${winnerLabel}: Round Winner`;
+      $("endChudiContainer").innerHTML = isChudi ? `<div class="chudi-stamp">${chudiMsg}</div><div class="text-lg font-extrabold text-rose-300 mt-1">${winnerTeam === 0 ? "Team B" : "Team A"} par Coat chada!</div>` : "";
+      $("endSummary").innerHTML = `
+        ${reason}<br/>
+        <b>Dehlas:</b> Team A ${tA} – ${tB} Team B<br/>
+        <b>Sar:</b> Team A ${sA} – ${sB} Team B<br/>
+        <span class="text-amber-300 text-xs">Next dealer: ${esc(seatName(state.dealer))} (losing team deals)</span>
+      `;
+
+      const canControl = state.mode === "SOLO" || state.isHost;
+      $("nextRoundBtn").textContent = canControl ? (matchWon ? "Play New Match" : "Next Round") : "Waiting for Host...";
+      $("nextRoundBtn").disabled = !canControl;
+      $("nextRoundBtn").onclick = () => {
+        if (!canControl) return;
+        if (matchWon) startNewMatch();
+        else startNewRound();
+      };
+
+      updateScoreboard();
+      launchConfetti();
+      $("endModal").classList.remove("hidden");
+    }
+
+    async function finishRound() {
+      state.phase = "ROUND_OVER";
+      const tA = state.teamTens[0].length;
+      const tB = state.teamTens[1].length;
+      const sA = state.teamSar[0];
+      const sB = state.teamSar[1];
+
+      let winnerTeam = 0;
+      if (tA === 4 || tB === 4) {
+        winnerTeam = tA === 4 ? 0 : 1;
+        const loserTeam = 1 - winnerTeam;
+        if (state.chudi[winnerTeam]) {
+          state.chudi[winnerTeam] = false;
+          state.chudi[loserTeam] = true;
+        } else {
+          state.chudi[loserTeam] = true;
+        }
+      } else if (tA === 3 || tB === 3) {
+        winnerTeam = tA === 3 ? 0 : 1;
+      } else {
+        winnerTeam = sA > sB ? 0 : 1;
+      }
+
+      const loserTeam = 1 - winnerTeam;
+      state.wins[winnerTeam]++;
+      state.dealer = loserTeam === 0 ? (Math.random() < 0.5 ? 0 : 2) : (Math.random() < 0.5 ? 1 : 3);
+      state.busy = false;
+      const myId = roundId;
+      await syncStateToRoom();
+      if (myId !== roundId) return;
+      showRoundEndModal();
+    }
+
+    function openSarModal() {
+      $("modalSarA").textContent = state.teamSar[0];
+      $("modalSarB").textContent = state.teamSar[1];
+      const list = $("sarHistoryList");
+      if (state.sarHistory.length === 0) {
+        list.innerHTML = `<p class="text-xs text-slate-300 text-center py-4">No completed Sar yet.</p>`;
+      } else {
+        list.innerHTML = "";
+        for (const item of [...state.sarHistory].reverse()) {
+          const teamName = item.winnerTeam === 0 ? "Team A" : "Team B";
+          const div = document.createElement("div");
+          div.className = "rounded-xl bg-white/5 border border-white/10 p-2.5 text-xs";
+          const tenText = item.tens.length > 0
+            ? `Captured: ${item.tens.map(c => `10${c.symbol}`).join(", ")}`
+            : "";
+          div.innerHTML = `
+            <div class="flex items-center justify-between font-bold text-amber-200 mb-1.5">
+              <span>Sar #${item.sarNumber} — ${teamName} (${esc(seatName(item.winnerPlayer))})</span>
+              <span>${item.winningCard.label}${item.winningCard.symbol}${item.wonWithTrump ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-black">TURUP</span>' : ""}</span>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              ${item.plays.map(p => {
+                const isWin = p.player === item.winnerPlayer;
+                const color = p.card.color === "red" ? "text-red-600" : "text-slate-900";
+                return `<span class="bg-white px-1.5 py-0.5 rounded font-bold text-[11px] ${color} ${isWin ? "ring-2 ring-amber-400" : ""}">${esc(seatName(p.player))}: ${p.card.label}${p.card.symbol}</span>`;
+              }).join("")}
+            </div>
+            ${tenText ? `<div class="mt-1.5 text-[11px] font-bold text-amber-300">${tenText}</div>` : ""}
+          `;
+          list.appendChild(div);
+        }
+      }
+      $("sarModal").classList.remove("hidden");
+    }
+
+    // Event Bindings
+    $("createRoomBtn").addEventListener("click", createMultiplayerRoom);
+    $("joinRoomBtn").addEventListener("click", joinMultiplayerRoom);
+    $("playSoloBtn").addEventListener("click", startSoloMode);
+    $("startMultiGameBtn").addEventListener("click", startNewMatch);
+    $("cancelWaitBtn").addEventListener("click", leaveRoomToLobby);
+    $("leaveLobbyBtn").addEventListener("click", leaveRoomToLobby);
+    $("copyRoomCodeBtn").addEventListener("click", () => {
+      const code = state.roomCode || "";
+      const temp = document.createElement("input");
+      temp.value = code;
+      document.body.appendChild(temp);
+      temp.select();
+      document.execCommand("copy");
+      temp.remove();
+      $("copyRoomCodeBtn").textContent = "Copied!";
+      setTimeout(() => ($("copyRoomCodeBtn").textContent = "Copy Code"), 1500);
+    });
+
+    $("newMatchBtn").addEventListener("click", startNewMatch);
+    $("matchModeSelect").addEventListener("change", () => startNewMatch());
+    $("sarHistoryBtn").addEventListener("click", openSarModal);
+    $("endViewSarBtn").addEventListener("click", openSarModal);
+    $("closeSarModal").addEventListener("click", () => $("sarModal").classList.add("hidden"));
+    $("sarModal").addEventListener("click", e => {
+      if (e.target === $("sarModal")) $("sarModal").classList.add("hidden");
+    });
+
+    window.onload = () => {
+      $("playerNameInput").value = `Player${Math.floor(10 + Math.random() * 89)}`;
+      updateScoreboard();
+    };
+  </script>
+</body>
+</html>
