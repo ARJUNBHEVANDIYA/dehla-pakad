@@ -586,31 +586,45 @@
     let roomUnsubscribe = null;
 
     async function ensureFirebase() {
-      if (currentUser && db) return true;
-      if (typeof __firebase_config === "undefined" || !__firebase_config) return false;
-      try {
-        if (!db) {
-          const base = "https://www.gstatic.com/firebasejs/11.6.1/firebase-";
-          ({ initializeApp } = await import(base + "app.js"));
-          ({ getAuth, signInAnonymously, signInWithCustomToken } = await import(base + "auth.js"));
-          ({ getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot } = await import(base + "firestore.js"));
-          const firebaseConfig = JSON.parse(__firebase_config);
-          const app = initializeApp(firebaseConfig);
-          db = getFirestore(app);
-          auth = getAuth(app);
-        }
-        if (typeof __initial_auth_token !== "undefined" && __initial_auth_token) {
-          const cred = await signInWithCustomToken(auth, __initial_auth_token);
-          currentUser = cred.user;
-        } else {
-          const cred = await signInAnonymously(auth);
-          currentUser = cred.user;
-        }
-        return Boolean(currentUser);
-      } catch (err) {
-        console.error("Firebase init failed:", err);
-        return false;
+      if (currentUser) return true;
+      let uid;
+      try { uid = sessionStorage.getItem("dp_uid"); } catch {}
+      if (!uid) {
+        uid = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
+        try { sessionStorage.setItem("dp_uid", uid); } catch {}
       }
+      const call = async (code, body, v) => {
+        const res = await fetch(`/api/room?code=${encodeURIComponent(code)}&v=${v ?? ""}`, {
+          method: body ? "POST" : "GET",
+          headers: { "content-type": "application/json", "x-uid": uid },
+          body: body ? JSON.stringify(body) : undefined
+        });
+        if (!res.ok) throw new Error(`Room request failed: ${res.status}`);
+        return res.json();
+      };
+      const snapshot = data => ({ exists: () => Boolean(data), data: () => data });
+      doc = (...path) => path[path.length - 1];
+      getDoc = async code => snapshot((await call(code)).data);
+      setDoc = (code, data) => call(code, { op: "create", data });
+      updateDoc = (code, data) => call(code, { op: "update", data });
+      onSnapshot = (code, next, fail) => {
+        let v = "", stopped = false, errors = 0;
+        const poll = async () => {
+          try {
+            const r = await call(code, null, v);
+            errors = 0;
+            if (!stopped && !r.same) { v = r.v; next(snapshot(r.data)); }
+          } catch (err) {
+            if (++errors === 5) fail(err);
+          }
+          if (!stopped) setTimeout(poll, 900);
+        };
+        poll();
+        return () => { stopped = true; };
+      };
+      db = true;
+      currentUser = { uid };
+      return true;
     }
 
     // =========================================================================
